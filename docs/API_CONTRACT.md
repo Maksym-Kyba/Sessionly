@@ -260,7 +260,9 @@ gets the full 15 minutes from its own database creation timestamp.
 {
   "slot_id": "b9e421ae-5b3a-43fc-84ec-c871e63318af",
   "booking_verification_token": "one-time-verified-grant",
-  "client_name": "Олена Коваль"
+  "client_name": "Олена Коваль",
+  "expected_price_minor": 120000,
+  "expected_currency": "UAH"
 }
 ```
 
@@ -297,9 +299,26 @@ fresh one-time `booking_verification_token`; its email and psychologist scope mu
 The endpoint consumes the grant, replaces the stored token hash and returns a new token and expiry.
 The previous client access token is immediately invalidated.
 
+`expected_price_minor` and `expected_currency` are the price terms the client confirmed. They are
+optional for compatibility, but must be sent together (`422` otherwise); the booking pages always
+send them. The slot's current terms are compared while the slot row is locked, in the transaction
+that creates the hold. If they differ, no hold is created, the verification grant is not consumed,
+and the response is `409` with a structured detail that the frontend matches by `code`:
+
+```json
+{
+  "detail": {
+    "code": "booking_terms_changed",
+    "message": "The slot price changed; confirm the new price",
+    "price_minor": 150000,
+    "currency": "UAH"
+  }
+}
+```
+
 `POST /api/v1/bookings` returns `409 slot_unavailable` for an unavailable/withdrawn slot or an
-overlap, `409` for an idempotency-key mismatch, and `400` for an invalid or expired verification
-grant. Verification-link consumption and recovery reject invalid, expired, consumed, or
+overlap, `409 booking_terms_changed` as described above, `409` for an idempotency-key mismatch,
+and `400` for an invalid or expired verification grant. Verification-link consumption and recovery reject invalid, expired, consumed, or
 out-of-scope tokens with a generic `400`. Public booking and credential responses are not cached.
 
 The internal payment integration API, used by the Payments Module:

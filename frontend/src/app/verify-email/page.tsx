@@ -226,6 +226,22 @@ export default function VerifyEmailPage() {
       case "slot-taken":
         setState({ status: "slot-taken", psychologistPublicId: grant.psychologistPublicId });
         return;
+      case "terms-changed": {
+        // Show the new price and ask again; the grant and the Idempotency-Key are still unused.
+        const updated: PendingSelection = {
+          ...selection,
+          priceMinor: result.priceMinor,
+          currency: result.currency,
+        };
+        savePendingSelection(updated);
+        setState({
+          status: "confirm",
+          selection: updated,
+          grant,
+          previousPriceMinor: selection.priceMinor,
+        });
+        return;
+      }
       case "verification-invalid":
         setState({ status: "invalid-link", psychologistPublicId: grant.psychologistPublicId });
         return;

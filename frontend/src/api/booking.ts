@@ -39,10 +39,50 @@ const JSON_HEADERS = { "Content-Type": "application/json" };
  * Creates a 15-minute hold for a slot using a one-time booking verification grant.
  * Reusing the same `idempotencyKey` for the same slot safely replays the original result.
  */
+/**
+ * Raised when the slot's price changed after the client saw it. The hold was not created and the
+ * verification grant was not used, so the client can confirm the new price with the same grant.
+ */
+export class BookingTermsChangedError extends ApiError {
+  readonly priceMinor: number;
+  readonly currency: string;
+
+  constructor(priceMinor: number, currency: string) {
+    super("/bookings", 409);
+    this.name = "BookingTermsChangedError";
+    this.priceMinor = priceMinor;
+    this.currency = currency;
+  }
+}
+
+/** Price terms the client confirmed; the backend rejects the hold if the slot's terms differ. */
+export type ExpectedTerms = { priceMinor: number; currency: string };
+
+/** Reads a `booking_terms_changed` conflict, or returns `null` for any other response body. */
+async function termsChangedError(response: Response): Promise<BookingTermsChangedError | null> {
+  try {
+    const body = (await response.json()) as {
+      detail?: { code?: unknown; price_minor?: unknown; currency?: unknown };
+    };
+    const detail = body.detail;
+    if (
+      detail?.code === "booking_terms_changed" &&
+      typeof detail.price_minor === "number" &&
+      typeof detail.currency === "string"
+    ) {
+      return new BookingTermsChangedError(detail.price_minor, detail.currency);
+    }
+  } catch {
+    // Not a JSON body; handled as a plain conflict.
+  }
+  return null;
+}
+
 export async function createBooking(
   slotId: string,
   bookingVerificationToken: string,
   idempotencyKey: string,
+  expectedTerms: ExpectedTerms,
   clientName?: string,
 ): Promise<CreatedBooking> {
   const response = await fetch(`${API_BASE_URL}/api/v1/bookings`, {
@@ -52,8 +92,14 @@ export async function createBooking(
       slot_id: slotId,
       booking_verification_token: bookingVerificationToken,
       client_name: clientName || undefined,
+      expected_price_minor: expectedTerms.priceMinor,
+      expected_currency: expectedTerms.currency,
     }),
   });
+  if (response.status === 409) {
+    const termsChanged = await termsChangedError(response);
+    if (termsChanged) throw termsChanged;
+  }
   if (!response.ok) {
     throw new ApiError("/bookings", response.status);
   }
