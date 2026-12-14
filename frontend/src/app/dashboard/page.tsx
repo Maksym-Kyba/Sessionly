@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { signOut } from "@/api/auth";
 import { BookingsCard } from "@/components/dashboard/BookingsCard";
 import { ProfileCard } from "@/components/dashboard/ProfileCard";
+import { ShareLinkCard } from "@/components/dashboard/ShareLinkCard";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -22,7 +23,7 @@ const sections: DashboardSection[] = [
   },
 ];
 
-/** Psychologist dashboard: bookings, links to settings pages and sign-out. */
+/** Psychologist dashboard: client booking link, bookings, settings links and sign-out. */
 export default function DashboardPage() {
   const router = useRouter();
   const state = useCurrentPsychologist();
@@ -90,6 +91,8 @@ export default function DashboardPage() {
                 Не вдалося вийти. Спробуйте ще раз.
               </p>
             )}
+
+            <ShareLinkCard publicId={state.psychologist.public_id} />
 
             <BookingsCard timeZone={state.psychologist.time_zone} />
 
