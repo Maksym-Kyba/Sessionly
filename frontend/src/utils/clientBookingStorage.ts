@@ -119,6 +119,16 @@ export function loadGrant(psychologistPublicId: string): StoredGrant | null {
   return grant;
 }
 
+/**
+ * Returns this tab's unexpired grant for any psychologist. Used after a reload of the verification
+ * page, when the one-time token is gone but the verified email can still be used to book.
+ */
+export function loadCurrentGrant(): StoredGrant | null {
+  const grant = read<StoredGrant>(session, GRANT_KEY);
+  if (!grant) return null;
+  return loadGrant(grant.psychologistPublicId);
+}
+
 export function clearGrant(): void {
   remove(session, GRANT_KEY);
 }

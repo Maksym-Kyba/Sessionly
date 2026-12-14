@@ -177,6 +177,7 @@ export async function payBookingMock(
   bookingId: string,
   accessToken: string,
   idempotencyKey: string,
+  result: "success" | "failure" = "success",
 ): Promise<MockPayment> {
   const response = await fetch(
     `${API_BASE_URL}/api/v1/bookings/${encodeURIComponent(bookingId)}/payments/mock`,
@@ -188,7 +189,7 @@ export async function payBookingMock(
         Authorization: `Bearer ${accessToken}`,
         "Idempotency-Key": idempotencyKey,
       },
-      body: JSON.stringify({ result: "success" }),
+      body: JSON.stringify({ result }),
     },
   );
   if (response.status === 409 && (await conflictDetail(response)).includes("manual review")) {
