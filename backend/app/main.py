@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.availability.router import router as availability_router
 from app.accounts.router import router as accounts_router
 from app.booking.router import router as booking_router
+from app.calendar.router import router as calendar_router
 from app.core.config import settings
 from app.core.database import engine
 from app.notifications.email_sender import (
@@ -22,6 +23,7 @@ app.include_router(availability_router)
 app.include_router(notifications_router)
 app.include_router(booking_router)
 app.include_router(payments_router)
+app.include_router(calendar_router)
 
 
 def build_email_sender():

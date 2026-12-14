@@ -91,7 +91,10 @@ export default function DashboardPage() {
               </p>
             )}
 
-            <BookingsCard timeZone={state.psychologist.time_zone} />
+            <BookingsCard
+              timeZone={state.psychologist.time_zone}
+              csrfToken={state.psychologist.csrf_token}
+            />
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
               {sections.map((section) => (

@@ -38,6 +38,9 @@ Clients book through a psychologist's booking page without creating Sessionly ac
 ### Cancellation and rescheduling
 
 - Clients arrange cancellation and rescheduling by contacting the psychologist directly.
+- The psychologist can cancel an upcoming confirmed session in the dashboard (approved on
+  22 November 2026). The time becomes free for new bookings, and the session is removed from the
+  psychologist's Sessionly calendar in Google. No automated refund or client email follows.
 - A client who requests cancellation at least 24 hours before the scheduled session is eligible
   for a refund.
 - The psychologist handles eligible refunds manually.

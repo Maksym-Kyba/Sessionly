@@ -26,6 +26,7 @@ class BookingStatus(StrEnum):
     HELD = "HELD"
     CONFIRMED = "CONFIRMED"
     EXPIRED = "EXPIRED"
+    CANCELLED = "CANCELLED"
 
 
 class Booking(Base):
@@ -35,7 +36,13 @@ class Booking(Base):
         CheckConstraint("session_duration_minutes > 0", name="ck_bookings_duration"),
         CheckConstraint("price_minor >= 0", name="ck_bookings_price"),
         CheckConstraint("currency = 'UAH'", name="ck_bookings_currency"),
-        CheckConstraint("status IN ('HELD', 'CONFIRMED', 'EXPIRED')", name="ck_bookings_status"),
+        CheckConstraint(
+            "status IN ('HELD', 'CONFIRMED', 'EXPIRED', 'CANCELLED')", name="ck_bookings_status"
+        ),
+        CheckConstraint(
+            "(status = 'CANCELLED') = (cancelled_at IS NOT NULL)",
+            name="ck_bookings_cancelled_at",
+        ),
         UniqueConstraint("payment_reference", name="uq_bookings_payment_reference"),
         UniqueConstraint("client_access_token_hash", name="uq_bookings_client_access_token_hash"),
         CheckConstraint(
@@ -87,6 +94,7 @@ class Booking(Base):
         nullable=False,
     )
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     payment_reference: Mapped[str | None] = mapped_column(String(255))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

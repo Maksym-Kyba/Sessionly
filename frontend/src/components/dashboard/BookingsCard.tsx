@@ -3,8 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { BookingsUnauthorizedError, listMyBookings, type PsychologistBooking } from "@/api/bookings";
+import {
+  BookingsUnauthorizedError,
+  CancelBookingError,
+  cancelBooking,
+  listMyBookings,
+  type PsychologistBooking,
+} from "@/api/bookings";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 
 type BookingsState =
@@ -58,7 +65,18 @@ const statusLabels: Record<string, { label: string; tone: BadgeTone }> = {
   HELD: { label: "Очікує оплати", tone: "warning" },
   CONFIRMED: { label: "Підтверджено", tone: "mint" },
   EXPIRED: { label: "Час вийшов", tone: "neutral" },
+  CANCELLED: { label: "Скасовано", tone: "danger" },
 };
+
+function cancelErrorMessage(error: unknown): string {
+  if (error instanceof CancelBookingError) {
+    if (error.status === 409) return "Цю сесію вже не можна скасувати: вона почалася або не підтверджена.";
+    if (error.status === 401 || error.status === 403) {
+      return "Сесія застаріла. Оновіть сторінку й спробуйте ще раз.";
+    }
+  }
+  return "Не вдалося скасувати сесію. Спробуйте пізніше.";
+}
 
 function statusBadge(status: string) {
   const known = statusLabels[status];
@@ -88,17 +106,81 @@ function formatPrice(booking: PsychologistBooking): string {
   }).format(booking.price_minor / 100);
 }
 
-function BookingRow({ booking, timeZone }: { booking: PsychologistBooking; timeZone: string }) {
+type RowProps = {
+  booking: PsychologistBooking;
+  timeZone: string;
+  /** Present only where cancellation is offered, that is for upcoming sessions. */
+  onCancel?: (booking: PsychologistBooking) => Promise<void>;
+};
+
+function BookingRow({ booking, timeZone, onCancel }: RowProps) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const cancellable =
+    onCancel !== undefined &&
+    booking.status === "CONFIRMED" &&
+    new Date(booking.starts_at).getTime() > Date.now();
+
+  async function handleCancel() {
+    if (!onCancel) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onCancel(booking);
+      setConfirming(false);
+    } catch (cancelError) {
+      setError(cancelErrorMessage(cancelError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <li className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <p className="font-bold text-ink">{formatSlot(booking, timeZone)}</p>
-        <p className="mt-1 truncate text-sm text-muted">
-          {booking.client_email ?? "Email не вказано"} · {booking.session_duration_minutes} хв ·{" "}
-          {formatPrice(booking)}
-        </p>
+    <li className="py-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p className="font-bold text-ink">{formatSlot(booking, timeZone)}</p>
+          <p className="mt-1 truncate text-sm text-muted">
+            {booking.client_email ?? "Email не вказано"} · {booking.session_duration_minutes} хв ·{" "}
+            {formatPrice(booking)}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {cancellable && !confirming && (
+            <Button variant="ghost" size="sm" onClick={() => setConfirming(true)}>
+              Скасувати
+            </Button>
+          )}
+          {statusBadge(booking.status)}
+        </div>
       </div>
-      {statusBadge(booking.status)}
+      {confirming && (
+        <div className="mt-3 rounded-xl bg-warning-50 px-4 py-3">
+          <p className="text-[15px] text-ink">
+            Скасувати цю сесію? Час знову стане вільним для запису, а подію буде видалено з
+            Google Календаря. Повідомте клієнта самостійно; повернення коштів — вручну.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" onClick={handleCancel} disabled={busy}>
+              {busy ? "Скасування…" : "Так, скасувати"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setConfirming(false)}
+              disabled={busy}
+            >
+              Не скасовувати
+            </Button>
+          </div>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-[13px] text-danger-700">
+          {error}
+        </p>
+      )}
     </li>
   );
 }
@@ -107,10 +189,12 @@ function BookingList({
   title,
   bookings,
   timeZone,
+  onCancel,
 }: {
   title: string;
   bookings: PsychologistBooking[];
   timeZone: string;
+  onCancel?: RowProps["onCancel"];
 }) {
   if (bookings.length === 0) return null;
   return (
@@ -118,7 +202,7 @@ function BookingList({
       <h3 className="text-sm font-bold uppercase tracking-wide text-muted">{title}</h3>
       <ul className="divide-y divide-line">
         {bookings.map((booking) => (
-          <BookingRow key={booking.id} booking={booking} timeZone={timeZone} />
+          <BookingRow key={booking.id} booking={booking} timeZone={timeZone} onCancel={onCancel} />
         ))}
       </ul>
     </section>
@@ -126,9 +210,21 @@ function BookingList({
 }
 
 /** Lists the signed-in psychologist's bookings, split into upcoming and past sessions. */
-export function BookingsCard({ timeZone }: { timeZone: string }) {
+export function BookingsCard({ timeZone, csrfToken }: { timeZone: string; csrfToken: string }) {
   const router = useRouter();
   const [state, setState] = useState<BookingsState>({ status: "loading" });
+
+  async function handleCancel(booking: PsychologistBooking) {
+    const updated = await cancelBooking(csrfToken, booking.id);
+    setState((current) =>
+      current.status === "loaded"
+        ? {
+            ...current,
+            upcoming: current.upcoming.map((item) => (item.id === updated.id ? updated : item)),
+          }
+        : current,
+    );
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -177,7 +273,12 @@ export function BookingsCard({ timeZone }: { timeZone: string }) {
           {state.upcoming.length === 0 && (
             <p className="mt-3 text-muted">Найближчих сесій немає.</p>
           )}
-          <BookingList title="Найближчі" bookings={state.upcoming} timeZone={timeZone} />
+          <BookingList
+            title="Найближчі"
+            bookings={state.upcoming}
+            timeZone={timeZone}
+            onCancel={handleCancel}
+          />
           {state.upcomingTotal > state.upcoming.length && (
             <p className="mt-2 text-sm text-muted">
               Показано {state.upcoming.length} найближчих із {state.upcomingTotal}.

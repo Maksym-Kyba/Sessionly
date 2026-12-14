@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 
 import { type CurrentPsychologist, ProfileUpdateError, updateProfile } from "@/api/auth";
+import { CalendarCard } from "@/components/dashboard/CalendarCard";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Logo } from "@/components/ui/Logo";
@@ -189,6 +190,8 @@ export default function ProfilePage() {
             </form>
           </Card>
         )}
+
+        {psychologist && <CalendarCard csrfToken={psychologist.csrf_token} />}
       </main>
     </>
   );

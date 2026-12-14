@@ -105,7 +105,10 @@ created the infrastructure keeps it; without it, Terraform cannot update or dest
 ## 2. Configure the application
 
 1. In Google Cloud Console, add the redirect URI
-   `https://<site_domain>/api/v1/auth/google/callback` to the OAuth web client.
+   `https://<site_domain>/api/v1/auth/google/callback` to the OAuth web client. For the optional
+   Google Calendar integration, also add `https://<site_domain>/api/v1/calendar/google/callback`,
+   enable the Google Calendar API and add the `calendar.app.created` scope to the consent screen
+   (see the main README).
 2. Create the production environment files on the server from their templates. The Gmail file is
    optional if email delivery is not configured yet; the deploy script installs a blank template
    and the application starts with verification delivery failing closed.

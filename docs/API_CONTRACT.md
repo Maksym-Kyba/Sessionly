@@ -541,12 +541,87 @@ still active when booking's confirmation transaction performs its database-time 
 contract does not define a provider timestamp as authoritative. Manual review may conclude that a
 refund is needed; refunds remain manual.
 
+## Google Calendar
+
+**Implemented.** One-way synchronisation: Sessionly creates a secondary calendar named "Sessionly"
+in the psychologist's Google account and adds each confirmed booking to it. The only scope
+requested is `https://www.googleapis.com/auth/calendar.app.created`, so Sessionly cannot read any
+other calendar. Google busy times do not affect availability. All endpoints require the
+psychologist session cookie; when the server has no calendar configuration, `GET /connection`
+returns `available: false` and the other endpoints return `503`.
+
+### `GET /api/v1/calendar/google/connect`
+
+Creates a consent transaction (state, PKCE verifier and a browser-binding cookie, valid for ten
+minutes) bound to the signed-in psychologist and redirects to Google with `access_type=offline`.
+
+### `GET /api/v1/calendar/google/callback`
+
+Consumes the transaction before checking the result, so a cancelled or replayed consent cannot be
+completed later. The transaction must belong to the psychologist of the current session and match
+the browser-binding cookie. On success it exchanges the code, requires the calendar scope to be
+granted, creates the Sessionly calendar in the psychologist's time zone, stores the encrypted
+refresh token and adds already confirmed upcoming sessions in the background. It always redirects
+with `303` to `FRONTEND_CALENDAR_RETURN_URL` with either `calendar=connected` or
+`calendar_error=` `cancelled`, `failed`, `session` or `unavailable`. Reconnecting creates a new
+calendar and adds all upcoming confirmed sessions to it.
+
+### `GET /api/v1/calendar/connection`
+
+```json
+{
+  "available": true,
+  "status": "ACTIVE",
+  "calendar_name": "Sessionly",
+  "connected_at": "2026-11-22T10:00:00Z"
+}
+```
+
+`status` is `NOT_CONNECTED`, `ACTIVE` or `NEEDS_RECONNECT`. `NEEDS_RECONNECT` means that Google
+rejected the refresh token or the Sessionly calendar was deleted; no further Google calls are made
+until the psychologist reconnects. While `ACTIVE`, the request also retries, in the background,
+any confirmed session that was not added yet.
+
+### `DELETE /api/v1/calendar/connection`
+
+Requires the CSRF header. Removes the connection and revokes the Google token (best effort).
+Returns `204`, or `404` when nothing is connected. The calendar and the events already added stay
+in Google.
+
+### Event content and synchronisation
+
+- Title `Консультація · Sessionly`, a short description, start and end time in the psychologist's
+  time zone. No client name, email or booking token is sent to Google.
+- The Google event ID is the booking UUID in hexadecimal form, so repeated inserts are idempotent
+  (`409` from Google counts as success). A booking is recorded as synchronised only after Google
+  accepts it.
+- A successful mock payment that confirms a booking schedules synchronisation after the response.
+  It never affects the payment or the booking: temporary Google failures are retried later.
+- Cancellation and rescheduling are arranged directly with the psychologist, so events are not
+  updated or removed automatically.
+
 ## Direct-contact cancellation and rescheduling
 
-No cancellation or rescheduling mutation endpoint is proposed for the first version. Clients
-contact the psychologist directly. A client requesting cancellation at least 24 hours before the
-session is eligible for a manual refund handled by the psychologist. Exceptions and operational
-recordkeeping are unresolved.
+Clients contact the psychologist directly to cancel or reschedule. A client requesting
+cancellation at least 24 hours before the session is eligible for a manual refund handled by the
+psychologist. Exceptions and operational recordkeeping are unresolved. There is no client
+cancellation endpoint and no rescheduling endpoint.
+
+### `POST /api/v1/accounts/me/bookings/{booking_id}/cancel`
+
+**Implemented.** Lets the psychologist record a cancellation agreed with the client. Requires the
+psychologist session cookie and the CSRF header.
+
+- Only the psychologist's own `CONFIRMED` booking whose session has not started can be cancelled.
+  The booking becomes `CANCELLED` with `cancelled_at`; its interval is free for new holds at once.
+- `200` with the booking in the dashboard format. Repeating the request for an already cancelled
+  booking also returns `200`.
+- `404` for an unknown booking or a booking of another psychologist; `409` for a held, expired or
+  already started booking.
+- The payment stays recorded; any refund is manual. No email is sent to the client. The event is
+  removed from the psychologist's Sessionly calendar in Google after the response.
+- **PROPOSED** decisions open for review: cancellation of started sessions and of held bookings is
+  not allowed, and the client is informed by the psychologist rather than by email.
 
 ## Proposed error envelope
 
