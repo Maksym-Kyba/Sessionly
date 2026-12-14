@@ -480,7 +480,9 @@ async def test_endpoint_is_hidden_when_mock_payments_are_disabled(
 
 
 def test_mock_endpoint_is_not_published_in_openapi():
-    assert not any("/payments" in path for path in app.openapi()["paths"])
+    paths = app.openapi()["paths"]
+    assert not any(path.endswith("/payments/mock") for path in paths)
+    assert "/api/v1/bookings/{booking_id}/payments/latest" in paths
 
 
 @pytest.mark.parametrize(
@@ -497,3 +499,186 @@ def test_mock_payments_setting_resolution(monkeypatch, app_env, enabled, active)
     monkeypatch.setattr(settings, "mock_payments_enabled", enabled)
 
     assert settings.mock_payments_active is active
+
+
+# Latest payment status for the client
+
+
+def latest_path(booking_id) -> str:
+    return f"/api/v1/bookings/{booking_id}/payments/latest"
+
+
+@pytest.mark.anyio
+async def test_latest_payment_is_null_before_any_attempt(api_client, paid_booking_setup):
+    booking_id, token = paid_booking_setup
+
+    response = await api_client.get(latest_path(booking_id), headers=headers_for(token))
+
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.json() == {"booking_id": booking_id, "latest_payment": None}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("result", "payment_status", "booking_decision"),
+    [("success", "succeeded", "CONFIRMED"), ("failure", "failed", None)],
+)
+async def test_latest_payment_reports_succeeded_and_failed_attempts(
+    api_client, paid_booking_setup, result, payment_status, booking_decision
+):
+    booking_id, token = paid_booking_setup
+    paid = await api_client.post(
+        mock_path(booking_id), json={"result": result}, headers=headers_for(token, _key())
+    )
+
+    response = await api_client.get(latest_path(booking_id), headers=headers_for(token))
+
+    assert response.status_code == 200
+    latest = response.json()["latest_payment"]
+    assert latest["payment_id"] == paid.json()["payment_id"]
+    assert latest["payment_status"] == payment_status
+    assert latest["booking_decision"] == booking_decision
+    assert (latest["amount_minor"], latest["currency"]) == (120000, "UAH")
+    assert "provider_reference" not in latest
+
+
+@pytest.mark.anyio
+async def test_latest_payment_prefers_the_newest_attempt(api_client, paid_booking_setup):
+    booking_id, token = paid_booking_setup
+    await api_client.post(
+        mock_path(booking_id), json={"result": "failure"}, headers=headers_for(token, _key())
+    )
+    second = await api_client.post(
+        mock_path(booking_id), json={"result": "success"}, headers=headers_for(token, _key())
+    )
+
+    response = await api_client.get(latest_path(booking_id), headers=headers_for(token))
+
+    assert response.json()["latest_payment"]["payment_id"] == second.json()["payment_id"]
+    assert response.json()["latest_payment"]["payment_status"] == "succeeded"
+
+
+@pytest.mark.anyio
+async def test_latest_payment_reports_manual_review_after_late_payment(
+    api_client, database_engine, paid_booking_setup, monkeypatch
+):
+    booking_id, token = paid_booking_setup
+
+    def broken_confirmation(session, booking_id, payment_reference):
+        raise RuntimeError("booking unavailable")
+
+    monkeypatch.setattr(booking_adapter, "confirm_booking", broken_confirmation)
+    await api_client.post(
+        mock_path(booking_id), json={"result": "success"}, headers=headers_for(token, _key())
+    )
+
+    response = await api_client.get(latest_path(booking_id), headers=headers_for(token))
+
+    assert response.status_code == 200
+    assert response.json()["latest_payment"]["payment_status"] == "manual_review"
+    assert booking_status(database_engine, booking_id) == BookingStatus.HELD
+
+
+@pytest.mark.anyio
+async def test_latest_payment_keeps_manual_review_ahead_of_newer_attempts(
+    api_client, database_engine, paid_booking_setup
+):
+    booking_id, token = paid_booking_setup
+    with Session(database_engine) as session, session.begin():
+        session.add_all(
+            [
+                Payment(
+                    booking_id=booking_id,
+                    idempotency_key_hash=uuid4().hex,
+                    request_hash=uuid4().hex,
+                    provider="mock",
+                    provider_reference=f"mock_{uuid4().hex}",
+                    amount_minor=120000,
+                    currency="UAH",
+                    status="manual_review",
+                    booking_decision="EXPIRED",
+                ),
+            ]
+        )
+    with Session(database_engine) as session, session.begin():
+        session.add(
+            Payment(
+                booking_id=booking_id,
+                idempotency_key_hash=uuid4().hex,
+                request_hash=uuid4().hex,
+                provider="mock",
+                amount_minor=120000,
+                currency="UAH",
+                status="failed",
+            )
+        )
+
+    response = await api_client.get(latest_path(booking_id), headers=headers_for(token))
+
+    assert response.json()["latest_payment"]["payment_status"] == "manual_review"
+    assert response.json()["latest_payment"]["booking_decision"] == "EXPIRED"
+
+
+@pytest.mark.anyio
+async def test_token_for_one_booking_cannot_read_payments_of_another(
+    api_client, email_sender, database_engine, psychologist
+):
+    first_id, first_token = await create_client_booking(
+        api_client, email_sender, database_engine, psychologist
+    )
+    second_id, second_token = await create_client_booking(
+        api_client, email_sender, database_engine, psychologist, offset_minutes=50
+    )
+    await api_client.post(
+        mock_path(second_id), json={"result": "success"}, headers=headers_for(second_token, _key())
+    )
+
+    response = await api_client.get(latest_path(second_id), headers=headers_for(first_token))
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Booking not found"}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("authorization", [None, "Token abc", "Bearer "])
+async def test_latest_payment_requires_the_client_token(
+    api_client, paid_booking_setup, authorization
+):
+    booking_id, _ = paid_booking_setup
+    headers = {} if authorization is None else {"Authorization": authorization}
+
+    response = await api_client.get(latest_path(booking_id), headers=headers)
+
+    assert response.status_code == 401
+
+
+@pytest.mark.anyio
+async def test_latest_payment_rejects_wrong_token_unknown_booking_and_expired_token(
+    api_client, database_engine, paid_booking_setup
+):
+    booking_id, token = paid_booking_setup
+
+    wrong_token = await api_client.get(latest_path(booking_id), headers=headers_for("x" * 43))
+    unknown = await api_client.get(latest_path(uuid4()), headers=headers_for(token))
+    with Session(database_engine) as session, session.begin():
+        session.execute(
+            update(Booking)
+            .where(Booking.id == booking_id)
+            .values(client_access_token_expires_at=func.clock_timestamp() - timedelta(seconds=1))
+        )
+    expired = await api_client.get(latest_path(booking_id), headers=headers_for(token))
+
+    assert (wrong_token.status_code, unknown.status_code, expired.status_code) == (404, 404, 404)
+
+
+@pytest.mark.anyio
+async def test_latest_payment_is_available_when_mock_payments_are_disabled(
+    api_client, paid_booking_setup, monkeypatch
+):
+    booking_id, token = paid_booking_setup
+    monkeypatch.setattr(settings, "mock_payments_enabled", False)
+
+    response = await api_client.get(latest_path(booking_id), headers=headers_for(token))
+
+    assert response.status_code == 200

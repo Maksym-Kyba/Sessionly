@@ -436,6 +436,35 @@ Payments Phase 2 implements a persisted, development-only mock payment endpoint.
 payment provider is integrated, and the mock never moves real money. Items marked **PROPOSED** have
 not been approved by the team.
 
+### Client payment status
+
+- `GET /api/v1/bookings/{booking_id}/payments/latest` — the booking's current payment state for the
+  client, so that the booking page can show a manual review after a reload.
+
+The route uses the same `Authorization: Bearer <client_access_token>` convention and the same
+errors as the mock payment route: a missing or malformed header returns `401`; an invalid or expired
+token, a token for another booking, or an unknown booking returns `404`. It is available whether or
+not mock payments are enabled and responds with `Cache-Control: no-store`.
+
+A payment in `manual_review` is returned even when a later attempt exists, because it blocks further
+attempts. Otherwise the most recent attempt is returned. `latest_payment` is `null` when no payment
+was attempted. Provider details are not exposed.
+
+```json
+{
+  "booking_id": "6e88d567-aeca-477d-a84b-243401925480",
+  "latest_payment": {
+    "payment_id": "0b1f7b1e-3c43-4f0f-9d6a-0d4c3c7f2a10",
+    "payment_status": "manual_review",
+    "booking_decision": "EXPIRED",
+    "amount_minor": 120000,
+    "currency": "UAH",
+    "created_at": "2026-11-15T12:16:00Z",
+    "updated_at": "2026-11-15T12:16:01Z"
+  }
+}
+```
+
 ### Development mock payment
 
 - `POST /api/v1/bookings/{booking_id}/payments/mock` — simulate a payment for a held booking.

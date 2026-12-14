@@ -381,6 +381,23 @@ def pay_booking_for_client(
     )
 
 
+def latest_payment_for_client(
+    session: Session, booking_id: UUID, client_access_token: str
+) -> RecordedPayment | None:
+    """Return the booking's current payment state for a client holding its access token.
+
+    Booking verifies the token; an invalid token, an expired token or an unknown booking raises
+    `BookingAccessDenied`. Returns `None` when no payment has been attempted yet.
+    """
+    if not isinstance(client_access_token, str) or not client_access_token:
+        raise BookingAccessDenied("Booking not found")
+    with session.begin():
+        if not booking_adapter.client_can_access_booking(session, booking_id, client_access_token):
+            raise BookingAccessDenied("Booking not found")
+        payment = repository.latest_for_booking(session, booking_id)
+        return None if payment is None else _recorded(payment, idempotent_replay=False)
+
+
 def pay_booking(
     session: Session,
     booking_id: UUID,

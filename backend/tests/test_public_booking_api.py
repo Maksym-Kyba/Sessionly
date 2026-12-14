@@ -716,4 +716,8 @@ async def test_payment_api_remains_internal_and_late_confirmation_stays_expired(
         )
     assert outcome.value == "EXPIRED"
     public_paths = app.openapi()["paths"]
-    assert not any("/payments" in path or "/confirm" in path for path in public_paths)
+    assert not any("/confirm" in path for path in public_paths)
+    # The only published payment route is the client's read-only payment status.
+    payment_paths = {path: public_paths[path] for path in public_paths if "/payments" in path}
+    assert list(payment_paths) == ["/api/v1/bookings/{booking_id}/payments/latest"]
+    assert set(payment_paths["/api/v1/bookings/{booking_id}/payments/latest"]) == {"get"}
