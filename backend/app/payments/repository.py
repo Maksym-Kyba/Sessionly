@@ -35,6 +35,24 @@ def has_manual_review_payment(session: Session, booking_id: UUID) -> bool:
     )
 
 
+def latest_for_booking(session: Session, booking_id: UUID) -> Payment | None:
+    """Return the payment that best describes the booking's payment state for the client.
+
+    A payment awaiting manual review takes precedence, because it blocks any further attempt.
+    Otherwise the most recent attempt is returned.
+    """
+    return session.scalar(
+        select(Payment)
+        .where(Payment.booking_id == booking_id)
+        .order_by(
+            (Payment.status == "manual_review").desc(),
+            Payment.created_at.desc(),
+            Payment.id.desc(),
+        )
+        .limit(1)
+    )
+
+
 def insert_pending(
     session: Session,
     *,

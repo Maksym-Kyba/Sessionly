@@ -18,7 +18,12 @@ from app.core.database import get_db
 from app.payments import service
 from app.payments.gateway import InvalidPaymentRequest, PaymentIdempotencyConflict, PaymentOutcome
 from app.payments.mock_gateway import shared_mock_gateway
-from app.payments.schemas import MockPaymentRequest, PaymentRead
+from app.payments.schemas import (
+    LatestPaymentRead,
+    MockPaymentRequest,
+    PaymentRead,
+    PaymentStatusRead,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["payments"])
 
@@ -110,4 +115,37 @@ def create_mock_payment(
         created_at=payment.created_at,
         updated_at=payment.updated_at,
         idempotent_replay=payment.idempotent_replay,
+    )
+
+
+@router.get("/bookings/{booking_id}/payments/latest", response_model=LatestPaymentRead)
+def get_latest_payment(
+    booking_id: UUID,
+    response: Response,
+    access_token: str = Depends(client_access_token),
+    session: Session = Depends(get_db),
+) -> LatestPaymentRead:
+    """Return the booking's current payment state, so that the client page survives a reload."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        payment = service.latest_payment_for_client(session, booking_id, access_token)
+    except service.BookingAccessDenied as exc:
+        raise HTTPException(status_code=404, detail="Booking not found") from exc
+    return LatestPaymentRead(
+        booking_id=booking_id,
+        latest_payment=(
+            None
+            if payment is None
+            else PaymentStatusRead(
+                payment_id=payment.payment_id,
+                payment_status=payment.status.value,
+                booking_decision=(
+                    None if payment.booking_decision is None else payment.booking_decision.value
+                ),
+                amount_minor=payment.amount_minor,
+                currency=payment.currency,
+                created_at=payment.created_at,
+                updated_at=payment.updated_at,
+            )
+        ),
     )

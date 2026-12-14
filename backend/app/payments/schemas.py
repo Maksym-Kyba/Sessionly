@@ -17,6 +17,23 @@ class MockPaymentRequest(BaseModel):
     result: Literal["success", "failure"]
 
 
+class PaymentStatusRead(BaseModel):
+    """The client's view of one payment attempt; provider details are not exposed."""
+
+    payment_id: UUID
+    payment_status: Literal["pending", "succeeded", "failed", "manual_review"]
+    booking_decision: Literal["CONFIRMED", "ALREADY_CONFIRMED", "EXPIRED", "NOT_CONFIRMABLE"] | None
+    amount_minor: int
+    currency: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class LatestPaymentRead(BaseModel):
+    booking_id: UUID
+    latest_payment: PaymentStatusRead | None
+
+
 class PaymentRead(BaseModel):
     payment_id: UUID
     booking_id: UUID

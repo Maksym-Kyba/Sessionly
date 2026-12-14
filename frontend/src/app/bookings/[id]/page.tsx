@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   type ClientBooking,
   getClientBooking,
+  getLatestPayment,
   PaymentManualReviewError,
   payBookingMock,
 } from "@/api/booking";
@@ -78,9 +79,19 @@ export default function BookingStatusPage() {
       setState({ status: "no-access" });
       return;
     }
-    getClientBooking(id, access.token)
-      .then((booking) => {
+    Promise.all([
+      getClientBooking(id, access.token),
+      // The payment state only refines the page, so a failed request falls back to the booking
+      // alone; a manual review is then still reported when the client tries to pay.
+      getLatestPayment(id, access.token).catch(() => null),
+    ])
+      .then(([booking, latestPayment]) => {
         if (cancelled) return;
+        // An earlier payment that awaits manual review must be shown right away, without offering
+        // the payment button again.
+        if (booking && latestPayment?.payment_status === "manual_review") {
+          setPayment({ status: "manual-review" });
+        }
         setState(booking ? { status: "ready", booking, access } : { status: "no-access" });
       })
       .catch(() => {

@@ -113,6 +113,40 @@ export type MockPayment = {
   idempotent_replay: boolean;
 };
 
+/** Current payment state of a booking, as returned by `GET /api/v1/bookings/{id}/payments/latest`. */
+export type LatestPayment = {
+  payment_id: string;
+  payment_status: MockPayment["payment_status"];
+  booking_decision: MockPayment["booking_decision"];
+  amount_minor: number;
+  currency: string;
+  created_at: string;
+  updated_at: string;
+};
+
+/**
+ * Returns the booking's latest payment attempt, or `null` when no payment was attempted yet.
+ * A payment awaiting manual review is returned even if a later attempt exists, because it blocks
+ * further payments. Throws `ApiError` when the request fails.
+ */
+export async function getLatestPayment(
+  bookingId: string,
+  accessToken: string,
+): Promise<LatestPayment | null> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/bookings/${encodeURIComponent(bookingId)}/payments/latest`,
+    {
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    },
+  );
+  if (!response.ok) {
+    throw new ApiError("/bookings/{id}/payments/latest", response.status);
+  }
+  const body = (await response.json()) as { latest_payment: LatestPayment | null };
+  return body.latest_payment;
+}
+
 /**
  * Raised when an earlier payment for the booking awaits manual review. The backend then rejects
  * new attempts with `409` ("A previous payment for this booking requires manual review").

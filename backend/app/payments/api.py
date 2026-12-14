@@ -24,6 +24,7 @@ from app.payments.service import (
     RecordedPayment,
     pay_booking,
     pay_booking_for_client,
+    latest_payment_for_client,
     process_booking_payment,
     status_for_decision,
 )
@@ -48,6 +49,7 @@ __all__ = [
     "PaymentSettlementError",
     "PaymentStatus",
     "RecordedPayment",
+    "latest_payment_for_client",
     "pay_booking",
     "pay_booking_for_client",
     "process_booking_payment",
