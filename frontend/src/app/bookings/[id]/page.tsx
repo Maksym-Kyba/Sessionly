@@ -143,20 +143,30 @@ export default function BookingStatusPage() {
 
   const { booking, access } = state;
 
-  async function handlePay() {
+  /**
+   * Pays with the development mock. `failure` simulates a declined payment for demos and testing;
+   * it uses its own key, because the backend rejects a key reused for a different result.
+   */
+  async function handlePay(result: "success" | "failure" = "success") {
     if (payment.status === "paying") return;
-    paymentKey.current ??= newIdempotencyKey();
+    let key: string;
+    if (result === "success") {
+      paymentKey.current ??= newIdempotencyKey();
+      key = paymentKey.current;
+    } else {
+      key = newIdempotencyKey();
+    }
     setPayment({ status: "paying" });
     try {
-      const result = await payBookingMock(booking.id, access.token, paymentKey.current);
-      if (result.payment_status === "succeeded") {
+      const outcome = await payBookingMock(booking.id, access.token, key, result);
+      if (outcome.payment_status === "succeeded") {
         paymentKey.current = null;
         setPayment({ status: "idle" });
         setReloadCounter((value) => value + 1);
-      } else if (result.payment_status === "manual_review") {
+      } else if (outcome.payment_status === "manual_review") {
         setPayment({ status: "manual-review" });
         setReloadCounter((value) => value + 1);
-      } else if (result.payment_status === "failed") {
+      } else if (outcome.payment_status === "failed") {
         paymentKey.current = null;
         setPayment({ status: "failed" });
       } else {
@@ -218,8 +228,9 @@ export default function BookingStatusPage() {
 
         {isBookingAccessMemoryOnly(booking.id) && displayStatus !== "EXPIRED" && (
           <Notice tone="warning">
-            Ваш браузер не дозволяє зберегти доступ до бронювання. Не оновлюйте й не закривайте цю
-            сторінку, доки не завершите оплату.
+            Ваш браузер не дозволяє сайту зберігати дані, тому доступ до бронювання є лише в цій
+            вкладці. Не оновлюйте й не закривайте її, доки не завершите оплату: інакше відкрити
+            бронювання знову не вийде, і з оплатою доведеться звертатися до психолога.
           </Notice>
         )}
 
@@ -242,19 +253,18 @@ export default function BookingStatusPage() {
                 Це бронювання вже не можна оплатити. Ми оновили його статус.
               </Notice>
             )}
-            {payment.status === "unavailable" && (
-              <Notice tone="warning">
-                Оплата зараз недоступна. Спробуйте пізніше або зверніться до психолога напряму.
-              </Notice>
-            )}
             {payment.status === "error" && (
               <Notice tone="danger">
                 Не вдалося провести оплату. Перевірте з’єднання з інтернетом і спробуйте ще раз.
               </Notice>
             )}
+            {/* After a 404 the payment endpoint is disabled, so the button stays disabled. */}
             <PaymentAction
               amountLabel={price}
-              onPay={handlePay}
+              onPay={payment.status === "unavailable" ? undefined : () => handlePay("success")}
+              onSimulateFailure={
+                payment.status === "unavailable" ? undefined : () => handlePay("failure")
+              }
               pending={payment.status === "paying"}
             />
           </>

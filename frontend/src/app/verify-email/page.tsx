@@ -15,6 +15,7 @@ import {
   clearPendingRecovery,
   clearPendingSelection,
   loadPendingRecovery,
+  loadCurrentGrant,
   loadPendingSelection,
   type PendingRecovery,
   type PendingSelection,
@@ -161,6 +162,13 @@ export default function VerifyEmailPage() {
 
     async function run() {
       if (!token) {
+        // A reload after the token was used, for example after the slot was taken: the email is
+        // still verified in this tab, so the client goes back to the schedule to choose again.
+        const currentGrant = loadCurrentGrant();
+        if (currentGrant) {
+          router.replace(`/p/${encodeURIComponent(currentGrant.psychologistPublicId)}`);
+          return;
+        }
         setState({ status: "invalid-link", psychologistPublicId: selection?.psychologistPublicId ?? null });
         return;
       }
