@@ -54,10 +54,14 @@ def create_hold(session: Session, slot_id: UUID) -> BookingHold:
 
 
 def create_verified_hold(
-    session: Session, slot_id: UUID, booking_verification_token: str, idempotency_key: str
+    session: Session,
+    slot_id: UUID,
+    booking_verification_token: str,
+    idempotency_key: str,
+    client_name: str | None = None,
 ) -> PublicBookingCreation:
     return service.create_verified_hold(
-        session, slot_id, booking_verification_token, idempotency_key
+        session, slot_id, booking_verification_token, idempotency_key, client_name
     )
 
 

@@ -18,6 +18,7 @@ def add_booking(
     starts_at: datetime,
     status: BookingStatus,
     client_email: str | None = "client@example.test",
+    client_name: str | None = None,
     hold_expires_at: datetime | None = None,
 ) -> UUID:
     slot = session.scalar(
@@ -49,6 +50,7 @@ def add_booking(
             price_minor=slot.price_minor,
             currency=slot.currency,
             client_email=client_email,
+            client_name=client_name,
             status=status,
             hold_expires_at=hold_expires_at or datetime.now(UTC) + timedelta(minutes=15),
         )
@@ -322,3 +324,34 @@ async def test_psychologist_bookings_rejects_invalid_from_timestamps(authenticat
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_psychologist_bookings_include_client_name_when_known(
+    authenticated_client, database_engine, psychologist
+):
+    starts_at = datetime.now(UTC).replace(microsecond=0) + timedelta(days=5)
+    named_booking_id = uuid4()
+    legacy_booking_id = uuid4()
+    with Session(database_engine) as session, session.begin():
+        add_booking(
+            session,
+            psychologist.id,
+            booking_id=named_booking_id,
+            starts_at=starts_at,
+            status=BookingStatus.CONFIRMED,
+            client_name="Олена Коваль",
+        )
+        add_booking(
+            session,
+            psychologist.id,
+            booking_id=legacy_booking_id,
+            starts_at=starts_at + timedelta(days=1),
+            status=BookingStatus.CONFIRMED,
+        )
+
+    response = await authenticated_client.get("/api/v1/accounts/me/bookings")
+
+    assert response.status_code == 200
+    names = {item["id"]: item["client_name"] for item in response.json()["items"]}
+    assert names == {str(named_booking_id): "Олена Коваль", str(legacy_booking_id): None}

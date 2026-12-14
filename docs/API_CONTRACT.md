@@ -259,14 +259,18 @@ gets the full 15 minutes from its own database creation timestamp.
 ```json
 {
   "slot_id": "b9e421ae-5b3a-43fc-84ec-c871e63318af",
-  "booking_verification_token": "one-time-verified-grant"
+  "booking_verification_token": "one-time-verified-grant",
+  "client_name": "Олена Коваль"
 }
 ```
 
 The first successful response is `201 Created` and includes the immutable appointment snapshot,
 `HELD` status, `hold_expires_at`, and an opaque `client_access_token`. The access token is returned
 only in this response; only its hash is stored. The response uses `Cache-Control: no-store` and
-contains no client email. The response still returns
+contains no client email. `client_name` is optional for compatibility, at most 200 characters, and
+stored with whitespace collapsed; a blank value is stored as no name. The public booking page always
+sends it. An idempotent replay keeps the name stored by the first request. The name is sensitive
+client data and is never logged. The response still returns
 `payment_stage: "awaiting_payment_integration"`, introduced before the Payments Module existed.
 Aligning this field with the mock payment route is pending a decision by the Booking Module owner
 (PR #21 review); until then clients should rely on `status` and the payment response. The Booking
@@ -369,6 +373,7 @@ Response example:
       "status": "CONFIRMED",
       "starts_at": "2026-11-18T12:00:00Z",
       "ends_at": "2026-11-18T12:50:00Z",
+      "client_name": "Олена Коваль",
       "client_email": "client@example.test",
       "session_duration_minutes": 50,
       "price_minor": 120000,
@@ -382,8 +387,9 @@ Response example:
 }
 ```
 
-`client_email` is the email already stored on the booking and is returned only to the psychologist
-who owns that booking. It is `null` if no email is stored. The listed appointment, duration and
+`client_name` and `client_email` are the values already stored on the booking and are returned only
+to the psychologist who owns that booking. Each is `null` if it is not stored, for example
+`client_name` for bookings created before the name was requested. The listed appointment, duration and
 price values come from the immutable booking snapshots. An empty page uses the same shape with
 `items: []` and `total: 0` when the psychologist has no bookings.
 
@@ -392,7 +398,8 @@ Create request (the `idempotency_key` is sent in the `Idempotency-Key` header):
 ```json
 {
   "slot_id": "b9e421ae-5b3a-43fc-84ec-c871e63318af",
-  "booking_verification_token": "one-time-verified-grant"
+  "booking_verification_token": "one-time-verified-grant",
+  "client_name": "Олена Коваль"
 }
 ```
 

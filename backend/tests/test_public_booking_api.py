@@ -496,6 +496,75 @@ async def test_idempotent_retry_returns_same_booking_without_reissuing_raw_token
 
 
 @pytest.mark.anyio
+async def test_client_name_is_stored_normalised_and_kept_on_idempotent_replay(
+    api_client, database_engine, psychologist, email_sender
+):
+    slot_id = _add_future_slot(database_engine, psychologist.id)
+    grant = await _verification_grant(api_client, email_sender, psychologist)
+    key = _key()
+    body = {
+        "slot_id": str(slot_id),
+        "booking_verification_token": grant,
+        "client_name": "  Олена   Коваль ",
+    }
+    first = await api_client.post("/api/v1/bookings", headers={"Idempotency-Key": key}, json=body)
+    retry = await api_client.post(
+        "/api/v1/bookings",
+        headers={"Idempotency-Key": key},
+        json={**body, "client_name": "Інше Ім'я"},
+    )
+
+    assert first.status_code == 201 and retry.status_code == 200
+    assert retry.json()["id"] == first.json()["id"]
+    with Session(database_engine) as session:
+        booking = session.get(Booking, first.json()["id"])
+        assert booking is not None
+        assert booking.client_name == "Олена Коваль"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("client_name", [None, "   "])
+async def test_missing_or_blank_client_name_is_stored_as_none(
+    api_client, database_engine, psychologist, email_sender, client_name
+):
+    slot_id = _add_future_slot(database_engine, psychologist.id)
+    grant = await _verification_grant(api_client, email_sender, psychologist)
+    body = {"slot_id": str(slot_id), "booking_verification_token": grant}
+    if client_name is not None:
+        body["client_name"] = client_name
+
+    response = await api_client.post(
+        "/api/v1/bookings", headers={"Idempotency-Key": _key()}, json=body
+    )
+
+    assert response.status_code == 201
+    with Session(database_engine) as session:
+        assert session.get(Booking, response.json()["id"]).client_name is None
+
+
+@pytest.mark.anyio
+async def test_overlong_client_name_is_rejected(
+    api_client, database_engine, psychologist, email_sender
+):
+    slot_id = _add_future_slot(database_engine, psychologist.id)
+    grant = await _verification_grant(api_client, email_sender, psychologist)
+
+    response = await api_client.post(
+        "/api/v1/bookings",
+        headers={"Idempotency-Key": _key()},
+        json={
+            "slot_id": str(slot_id),
+            "booking_verification_token": grant,
+            "client_name": "я" * 201,
+        },
+    )
+
+    assert response.status_code == 422
+    with Session(database_engine) as session:
+        assert session.scalar(select(func.count()).select_from(Booking)) == 0
+
+
+@pytest.mark.anyio
 async def test_expired_grant_cannot_replay_idempotency_but_fresh_same_email_can_recover(
     api_client, database_engine, psychologist, email_sender
 ):

@@ -43,6 +43,7 @@ export async function createBooking(
   slotId: string,
   bookingVerificationToken: string,
   idempotencyKey: string,
+  clientName?: string,
 ): Promise<CreatedBooking> {
   const response = await fetch(`${API_BASE_URL}/api/v1/bookings`, {
     method: "POST",
@@ -50,6 +51,7 @@ export async function createBooking(
     body: JSON.stringify({
       slot_id: slotId,
       booking_verification_token: bookingVerificationToken,
+      client_name: clientName || undefined,
     }),
   });
   if (!response.ok) {

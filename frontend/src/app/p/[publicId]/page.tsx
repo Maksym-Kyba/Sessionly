@@ -62,6 +62,9 @@ function groupByDay(slots: AvailabilitySlot[], timeZone: string): DayGroup[] {
   return [...groups.values()];
 }
 
+/** Matches the backend limit on the stored client name. */
+const CLIENT_NAME_MAX_LENGTH = 200;
+
 /** Public booking page of one psychologist. */
 export default function PsychologistPublicPage() {
   const { publicId } = useParams<{ publicId: string }>();
@@ -71,6 +74,7 @@ export default function PsychologistPublicPage() {
   const [reloadCounter, setReloadCounter] = useState(0);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [grant, setGrant] = useState<StoredGrant | null>(null);
+  const [clientName, setClientName] = useState("");
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
@@ -188,6 +192,7 @@ export default function PsychologistPublicPage() {
     endsAt: slot.ends_at,
     priceMinor: slot.price_minor,
     currency: slot.currency,
+    clientName: clientName.trim().replace(/\s+/g, " "),
     idempotencyKey: keyForSlot(slot.id),
   });
 
@@ -209,7 +214,8 @@ export default function PsychologistPublicPage() {
     }
   }
 
-  async function handleBookWithGrant() {
+  async function handleBookWithGrant(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (!selectedSlot || !grant || booking) return;
     setBooking(true);
     setError(null);
@@ -238,6 +244,23 @@ export default function PsychologistPublicPage() {
     }
     setBooking(false);
   }
+
+  const clientNameField = (
+    <TextField
+      id="client-name"
+      label="Ім'я та прізвище"
+      autoComplete="name"
+      required
+      maxLength={CLIENT_NAME_MAX_LENGTH}
+      value={clientName}
+      onChange={(event) => setClientName(event.target.value)}
+      // Reject a name made only of spaces, which `required` alone accepts.
+      pattern=".*\S.*"
+      title="Введіть ім'я та прізвище."
+      hint="Психолог побачить ваше ім'я у своєму розкладі."
+      placeholder="Олена Коваль"
+    />
+  );
 
   return (
     <BookingPageShell>
@@ -316,12 +339,13 @@ export default function PsychologistPublicPage() {
               </div>
 
               {grant ? (
-                <>
+                <form className="flex flex-col gap-4" onSubmit={handleBookWithGrant}>
                   <Notice>Вашу пошту вже підтверджено.</Notice>
-                  <Button fullWidth disabled={booking} onClick={handleBookWithGrant}>
+                  {clientNameField}
+                  <Button type="submit" fullWidth disabled={booking}>
                     {booking ? "Бронюємо…" : "Забронювати"}
                   </Button>
-                </>
+                </form>
               ) : sent ? (
                 <div className="flex flex-col gap-3">
                   <Notice>
@@ -338,6 +362,7 @@ export default function PsychologistPublicPage() {
                 </div>
               ) : (
                 <form className="flex flex-col gap-4" onSubmit={handleRequestEmail}>
+                  {clientNameField}
                   <TextField
                     id="client-email"
                     label="Електронна пошта"

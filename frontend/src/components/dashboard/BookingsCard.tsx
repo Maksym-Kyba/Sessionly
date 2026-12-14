@@ -141,7 +141,10 @@ function BookingRow({ booking, timeZone, onCancel }: RowProps) {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <p className="font-bold text-ink">{formatSlot(booking, timeZone)}</p>
-          <p className="mt-1 truncate text-sm text-muted">
+          <p className="mt-1 truncate text-[15px] text-ink">
+            {booking.client_name ?? <span className="text-muted">Ім&apos;я не вказано</span>}
+          </p>
+          <p className="mt-0.5 truncate text-sm text-muted">
             {booking.client_email ?? "Email не вказано"} · {booking.session_duration_minutes} хв ·{" "}
             {formatPrice(booking)}
           </p>

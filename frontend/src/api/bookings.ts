@@ -11,6 +11,8 @@ export type PsychologistBooking = {
   /** UTC ISO 8601 timestamps. */
   starts_at: string;
   ends_at: string;
+  /** Sensitive client data: display only, never log. Null for bookings made before it was asked. */
+  client_name: string | null;
   /** Sensitive client data: display only, never log. */
   client_email: string | null;
   session_duration_minutes: number;
