@@ -2,7 +2,7 @@ import { ApiError } from "@/api/errors";
 import { API_BASE_URL } from "@/config/api";
 
 /** Booking lifecycle statuses owned by the backend `booking` module. */
-export type BookingStatus = "HELD" | "CONFIRMED" | "EXPIRED";
+export type BookingStatus = "HELD" | "CONFIRMED" | "EXPIRED" | "CANCELLED";
 
 /** Booking snapshot visible to the client, as returned by `GET /api/v1/bookings/{id}`. */
 export type ClientBooking = {

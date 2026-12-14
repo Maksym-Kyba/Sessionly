@@ -1,7 +1,7 @@
 import { API_BASE_URL } from "@/config/api";
 
 /** Booking statuses returned by the backend. An elapsed `HELD` booking is reported as `EXPIRED`. */
-export type BookingStatus = "HELD" | "CONFIRMED" | "EXPIRED";
+export type BookingStatus = "HELD" | "CONFIRMED" | "EXPIRED" | "CANCELLED";
 
 /** One booking as returned by `GET /api/v1/accounts/me/bookings`. */
 export type PsychologistBooking = {
@@ -62,4 +62,38 @@ export async function listMyBookings({
     throw new Error(`Unexpected response from /accounts/me/bookings: ${response.status}`);
   }
   return (await response.json()) as PsychologistBookingPage;
+}
+
+/** Raised when a cancellation is rejected; carries the HTTP status. */
+export class CancelBookingError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`Unexpected response from POST /accounts/me/bookings/{id}/cancel: ${status}`);
+    this.name = "CancelBookingError";
+    this.status = status;
+  }
+}
+
+/**
+ * Cancels an upcoming confirmed session and returns the updated booking. The time becomes free for
+ * new bookings; any refund to the client is arranged manually. `409` means the booking is not an
+ * upcoming confirmed session.
+ */
+export async function cancelBooking(
+  csrfToken: string,
+  bookingId: string,
+): Promise<PsychologistBooking> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/accounts/me/bookings/${encodeURIComponent(bookingId)}/cancel`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "X-CSRF-Token": csrfToken },
+    },
+  );
+  if (!response.ok) {
+    throw new CancelBookingError(response.status);
+  }
+  return (await response.json()) as PsychologistBooking;
 }

@@ -1,8 +1,18 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Header,
+    HTTPException,
+    Request,
+    Response,
+    status,
+)
 from sqlalchemy.orm import Session
 
+from app.calendar import api as calendar_api
 from app.core.config import settings
 from app.core.database import get_db
 from app.payments import service
@@ -42,6 +52,7 @@ def create_mock_payment(
     booking_id: UUID,
     data: MockPaymentRequest,
     response: Response,
+    background_tasks: BackgroundTasks,
     access_token: str = Depends(client_access_token),
     idempotency_key: str = Header(alias="Idempotency-Key", min_length=16, max_length=128),
     session: Session = Depends(get_db),
@@ -82,6 +93,9 @@ def create_mock_payment(
         raise HTTPException(status_code=422, detail="Booking cannot be paid") from exc
     if payment.idempotent_replay:
         response.status_code = status.HTTP_200_OK
+    if payment.booking_decision is service.BookingConfirmationDecision.CONFIRMED:
+        # Runs after the response; the confirmation has already been committed.
+        background_tasks.add_task(calendar_api.sync_booking_calendar, payment.booking_id)
     return PaymentRead(
         payment_id=payment.payment_id,
         booking_id=payment.booking_id,

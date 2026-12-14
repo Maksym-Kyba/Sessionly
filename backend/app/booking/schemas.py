@@ -10,6 +10,13 @@ class BookingConflict(Exception):
     """Raised when a requested availability interval cannot be reserved."""
 
 
+class CancellationOutcome(StrEnum):
+    CANCELLED = "CANCELLED"
+    ALREADY_CANCELLED = "ALREADY_CANCELLED"
+    NOT_FOUND = "NOT_FOUND"
+    NOT_CANCELLABLE = "NOT_CANCELLABLE"
+
+
 class ConfirmationOutcome(StrEnum):
     CONFIRMED = "CONFIRMED"
     ALREADY_CONFIRMED = "ALREADY_CONFIRMED"
@@ -88,6 +95,16 @@ class PsychologistBooking:
     price_minor: int
     currency: str
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class CalendarBooking:
+    """A confirmed session as exposed to calendar synchronisation: times only, no client data."""
+
+    id: UUID
+    psychologist_id: UUID
+    starts_at: datetime
+    ends_at: datetime
 
 
 @dataclass(frozen=True)

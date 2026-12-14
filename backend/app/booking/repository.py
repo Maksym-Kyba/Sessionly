@@ -39,6 +39,39 @@ def psychologist_bookings(
     return bookings, total
 
 
+def confirmed_bookings_ending_after(
+    session: Session, psychologist_id: UUID, after: datetime, *, limit: int
+) -> list[Booking]:
+    return list(
+        session.scalars(
+            select(Booking)
+            .where(
+                Booking.psychologist_id == psychologist_id,
+                Booking.status == BookingStatus.CONFIRMED,
+                Booking.ends_at > after,
+            )
+            .order_by(Booking.starts_at.asc(), Booking.id.asc())
+            .limit(limit)
+        )
+    )
+
+
+def cancelled_booking_ids(
+    session: Session, psychologist_id: UUID, booking_ids: list[UUID]
+) -> set[UUID]:
+    if not booking_ids:
+        return set()
+    return set(
+        session.scalars(
+            select(Booking.id).where(
+                Booking.psychologist_id == psychologist_id,
+                Booking.status == BookingStatus.CANCELLED,
+                Booking.id.in_(booking_ids),
+            )
+        )
+    )
+
+
 def expire_stale_holds(session: Session, psychologist_id: UUID) -> int:
     stale_holds = session.scalars(
         select(Booking)
@@ -93,7 +126,14 @@ def payable_booking(session: Session, booking_id: UUID) -> Booking | None:
 
 
 def get_booking_with_lock(session: Session, booking_id: UUID) -> Booking | None:
-    return session.scalar(select(Booking).where(Booking.id == booking_id).with_for_update())
+    # populate_existing: a row already loaded without the lock must be refreshed with the values
+    # read under the lock, or a concurrent transition committed meanwhile would be missed.
+    return session.scalar(
+        select(Booking)
+        .where(Booking.id == booking_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
 
 
 def claim_idempotency_key(

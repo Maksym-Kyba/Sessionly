@@ -40,12 +40,13 @@ type PaymentState =
   | { status: "error" };
 
 /** Status shown to the client; a held booking past its deadline is displayed as expired. */
-type DisplayStatus = "HELD" | "CONFIRMED" | "EXPIRED";
+type DisplayStatus = "HELD" | "CONFIRMED" | "EXPIRED" | "CANCELLED";
 
 const statusLabels: Record<DisplayStatus, { label: string; tone: BadgeTone }> = {
   HELD: { label: "Очікує оплати", tone: "warning" },
   CONFIRMED: { label: "Підтверджено", tone: "mint" },
   EXPIRED: { label: "Час бронювання минув", tone: "danger" },
+  CANCELLED: { label: "Скасовано", tone: "danger" },
 };
 
 /** Ticks once per second and returns the current time in milliseconds. */
@@ -268,6 +269,13 @@ export default function BookingStatusPage() {
 
         {displayStatus === "CONFIRMED" && (
           <Notice>Консультацію підтверджено. Психолог чекає на вас у призначений час.</Notice>
+        )}
+
+        {displayStatus === "CANCELLED" && (
+          <Notice tone="warning">
+            Психолог скасував цю консультацію. Щодо нового часу чи повернення коштів зв’яжіться з
+            психологом напряму.
+          </Notice>
         )}
 
         <p className="text-[13px] text-muted">

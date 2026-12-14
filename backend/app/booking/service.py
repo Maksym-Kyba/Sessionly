@@ -17,6 +17,8 @@ from app.booking.models import Booking, BookingStatus
 from app.booking.schemas import (
     BookingConflict,
     BookingHold,
+    CalendarBooking,
+    CancellationOutcome,
     ClientBooking,
     ConfirmationOutcome,
     PayableBooking,
@@ -410,3 +412,77 @@ def list_psychologist_bookings(
         for booking in bookings
     ]
     return PsychologistBookingPage(items=items, total=total, limit=limit, offset=offset)
+
+
+def _calendar_booking(booking) -> CalendarBooking:
+    return CalendarBooking(
+        id=booking.id,
+        psychologist_id=booking.psychologist_id,
+        starts_at=booking.starts_at,
+        ends_at=booking.ends_at,
+    )
+
+
+def booking_psychologist_id(session: Session, booking_id: UUID) -> UUID | None:
+    booking = repository.get_booking(session, booking_id)
+    return None if booking is None else booking.psychologist_id
+
+
+def cancelled_booking_ids(
+    session: Session, psychologist_id: UUID, booking_ids: list[UUID]
+) -> set[UUID]:
+    return repository.cancelled_booking_ids(session, psychologist_id, booking_ids)
+
+
+def _psychologist_booking(booking: Booking) -> PsychologistBooking:
+    return PsychologistBooking(
+        id=booking.id,
+        status=booking.status,
+        starts_at=booking.starts_at,
+        ends_at=booking.ends_at,
+        client_email=booking.client_email,
+        session_duration_minutes=booking.session_duration_minutes,
+        price_minor=booking.price_minor,
+        currency=booking.currency,
+        created_at=booking.created_at,
+    )
+
+
+def cancel_booking_by_psychologist(
+    session: Session, booking_id: UUID, psychologist_id: UUID
+) -> tuple[CancellationOutcome, PsychologistBooking | None]:
+    """Cancel a confirmed session that has not started yet, freeing its time for new bookings.
+
+    Refunds stay manual. The lock order matches confirmation (psychologist, then booking), so a
+    cancellation and a late payment for the same booking are serialised.
+    """
+    with _transaction(session):
+        unwrapped = repository.get_booking(session, booking_id)
+        if unwrapped is None or unwrapped.psychologist_id != psychologist_id:
+            return CancellationOutcome.NOT_FOUND, None
+        if accounts_api.psychologist_by_id(session, psychologist_id, lock=True) is None:
+            return CancellationOutcome.NOT_FOUND, None
+        booking = repository.get_booking_with_lock(session, booking_id)
+        if booking is None:
+            return CancellationOutcome.NOT_FOUND, None
+        if booking.status == BookingStatus.CANCELLED:
+            return CancellationOutcome.ALREADY_CANCELLED, _psychologist_booking(booking)
+        now = session.scalar(func.clock_timestamp())
+        if booking.status != BookingStatus.CONFIRMED or booking.starts_at <= now:
+            return CancellationOutcome.NOT_CANCELLABLE, None
+        booking.status = BookingStatus.CANCELLED
+        booking.cancelled_at = now
+        session.flush()
+        return CancellationOutcome.CANCELLED, _psychologist_booking(booking)
+
+
+def upcoming_confirmed_bookings_for_calendar(
+    session: Session, psychologist_id: UUID, *, limit: int
+) -> list[CalendarBooking]:
+    now = session.scalar(func.clock_timestamp())
+    return [
+        _calendar_booking(booking)
+        for booking in repository.confirmed_bookings_ending_after(
+            session, psychologist_id, now, limit=limit
+        )
+    ]

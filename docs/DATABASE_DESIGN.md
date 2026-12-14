@@ -180,13 +180,36 @@ a deliberate, approved operation after a database backup.
 
 Do not store banking credentials or full sensitive provider payloads without an approved need.
 
+### `calendar` module
+
+**Implemented** (migration `20261122_0008`).
+
+- `calendar_connections`: `id`, unique `psychologist_id`, `refresh_token_encrypted` (Fernet with
+  `CALENDAR_TOKEN_ENCRYPTION_KEY`; the raw token is never stored), `google_calendar_id` of the
+  Sessionly calendar, `status` (`ACTIVE` or `NEEDS_RECONNECT`), `connected_at`, `updated_at`.
+- `calendar_oauth_transactions`: `id`, `psychologist_id`, unique `state_hash`,
+  `browser_binding_hash`, encrypted PKCE verifier, `expires_at`, nullable `consumed_at`. Expired
+  rows are deleted when a new consent starts.
+- `calendar_booking_events`: `booking_id` (primary key, foreign key to `bookings.id`),
+  `psychologist_id`, `google_calendar_id`, `google_event_id`, `created_at`. A row means Google has
+  accepted the event; the row is inserted with `ON CONFLICT DO NOTHING`, so concurrent
+  synchronisations cannot duplicate it. Rows are deleted on disconnect and on reconnect, so a new
+  calendar receives every upcoming confirmed session.
+
+The module reads bookings only through `booking/api.py`, which exposes the identifier, the
+psychologist and the times of confirmed bookings, without client data.
+
 ## Candidate statuses
 
 ### Booking
 
-Implemented Phase A states are uppercase `HELD`, `CONFIRMED`, and `EXPIRED`. The implemented
-transitions are `HELD -> CONFIRMED` and `HELD -> EXPIRED`. A late payment cannot move an expired
-booking to confirmed. Future `COMPLETED` and cancellation states are deferred.
+Implemented states are uppercase `HELD`, `CONFIRMED`, `EXPIRED`, and `CANCELLED`. The implemented
+transitions are `HELD -> CONFIRMED`, `HELD -> EXPIRED`, and `CONFIRMED -> CANCELLED` (migration
+`20261122_0009`). A late payment cannot move an expired or cancelled booking to confirmed.
+Cancellation is performed by the psychologist only, before the session starts, and sets
+`cancelled_at`; a check constraint requires `cancelled_at` exactly for cancelled bookings. The
+overlap exclusion constraint covers only `HELD` and `CONFIRMED`, so a cancelled interval can be
+booked again. A future `COMPLETED` state is deferred.
 
 ### Availability slot publication
 

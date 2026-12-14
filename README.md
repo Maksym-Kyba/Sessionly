@@ -40,12 +40,15 @@ spreadsheets or separate calendar applications. This leads to:
   tokens. A valid payment confirmed before the hold expires can confirm the appointment.
   A payment confirmed after hold expiry never automatically confirms the booking; it requires
   manual review and may require a manual refund. The production payment provider is not finalized.
-- **Cancellation and rescheduling:** clients contact the psychologist directly. A client who
-  requests cancellation at least 24 hours before the scheduled session is eligible for a refund,
-  handled manually by the psychologist.
+- **Cancellation and rescheduling:** clients contact the psychologist directly. The psychologist
+  can cancel an upcoming confirmed session in the dashboard, which frees the time for new bookings
+  and removes the Google Calendar event. A client who requests cancellation at least 24 hours
+  before the scheduled session is eligible for a refund, handled manually by the psychologist.
 - **Dashboard:** psychologists see upcoming appointments and their statuses.
-- **Google Calendar integration (MVP, later milestone):** busy times can be hidden from clients
-  and confirmed appointments can be added to the calendar.
+- **Google Calendar integration:** a psychologist can connect Google Calendar in the profile.
+  Sessionly then creates a separate calendar named "Sessionly" in their Google account and adds
+  every confirmed session to it. Sessionly cannot read the psychologist's other calendars, so
+  Google busy times do not affect availability.
 - **AI scheduling assistant (MVP, later milestone):** suggests a time based on booking history and
   availability, and drafts an invitation message for the psychologist to review.
 
@@ -88,7 +91,7 @@ database, divided into modules with clear boundaries.
 | `availability` | Available hours, session length, price and published slots |
 | `booking` | Holds, booking statuses and appointment lifecycle |
 | `payments` | Payment attempts, mock development flow and future provider boundary |
-| `calendar` | Google Calendar synchronisation (MVP, later milestone) |
+| `calendar` | Google Calendar connection; adds confirmed sessions to a Sessionly calendar |
 | `notifications` | One-time email verification links and booking notifications |
 | `assistant` | AI scheduling suggestions (MVP, later milestone) |
 
@@ -213,6 +216,27 @@ Keep the local frontend redirect allowlist from `.env.example`; configured succe
 must match an allowlist entry exactly. OAuth login returns HTTP 503 until configured. There is no
 development authentication bypass.
 
+#### Google Calendar
+
+The integration is optional and is hidden until it is configured. It reuses the sign-in OAuth web
+client. In Google Cloud Console:
+
+1. Enable the **Google Calendar API** for the project.
+2. Add the scope `https://www.googleapis.com/auth/calendar.app.created` to the OAuth consent
+   screen. It only allows Sessionly to create its own secondary calendars and manage events in
+   them. While the app is in *Testing* status, only listed test users can connect, and Google
+   expires their refresh tokens after seven days; the profile then asks to reconnect.
+3. Add the redirect URI `http://localhost:8000/api/v1/calendar/google/callback` to the web client.
+
+Then set `GOOGLE_CALENDAR_REDIRECT_URI`, `CALENDAR_TOKEN_ENCRYPTION_KEY` (a separate Fernet key,
+generated as above) and `FRONTEND_CALENDAR_RETURN_URL` as in `.env.example`, and add the return URL
+to `FRONTEND_AUTH_REDIRECT_ALLOWLIST`.
+
+A confirmed session is added right after the payment response. Sessions that could not be added,
+for example during a Google outage, are retried when the psychologist next opens the profile page.
+Events contain only the session time, never client data. Disconnecting revokes Google access but
+leaves the calendar and its events in the psychologist's Google account.
+
 #### Client Email Verification and Booking
 
 Client booking verification uses one-time links. In local development, the default email sender
@@ -291,8 +315,10 @@ follow-up.
 
 Later MVP development milestones:
 
-- Google Calendar synchronisation;
 - AI scheduling assistant.
+
+Google Calendar integration is implemented as one-way synchronisation: confirmed sessions are added
+to a separate Sessionly calendar.
 
 Other lower-priority work:
 

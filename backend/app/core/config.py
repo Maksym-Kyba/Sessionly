@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     frontend_auth_error_url: str | None = None
     frontend_auth_redirect_allowlist: list[str] = ["http://localhost:3000/"]
     oauth_state_encryption_key: str | None = None
+    # Google Calendar: Sessionly only adds confirmed sessions to a calendar it creates itself.
+    google_calendar_redirect_uri: str | None = None
+    calendar_token_encryption_key: SecretStr | None = None
+    frontend_calendar_return_url: str | None = None
     csrf_secret_key: str | None = None
     session_cookie_name: str = "__Host-sessionly_session"
     oauth_browser_cookie_name: str = "__Host-sessionly_oauth"
@@ -107,7 +111,11 @@ class Settings(BaseSettings):
             raise ValueError("Client verification links must expire after 30 minutes")
         if self.client_booking_token_ttl_seconds < 60 * 60:
             raise ValueError("Client booking tokens must last at least one hour")
-        for url in (self.frontend_auth_success_url, self.frontend_auth_error_url):
+        for url in (
+            self.frontend_auth_success_url,
+            self.frontend_auth_error_url,
+            self.frontend_calendar_return_url,
+        ):
             if url is not None and url not in self.frontend_auth_redirect_allowlist:
                 raise ValueError("Configured frontend auth redirects must be in the allowlist")
         try:
@@ -125,6 +133,11 @@ class Settings(BaseSettings):
                 raise ValueError("Production session cookies must set SESSION_COOKIE_SECURE=true")
             if self.google_redirect_uri and urlsplit(self.google_redirect_uri).scheme != "https":
                 raise ValueError("Production GOOGLE_REDIRECT_URI must use HTTPS")
+            if (
+                self.google_calendar_redirect_uri
+                and urlsplit(self.google_calendar_redirect_uri).scheme != "https"
+            ):
+                raise ValueError("Production GOOGLE_CALENDAR_REDIRECT_URI must use HTTPS")
             if any(urlsplit(origin).scheme != "https" for origin in self.cors_allowed_origins):
                 raise ValueError("Production CORS origins must use HTTPS")
             if any(
@@ -143,6 +156,17 @@ class Settings(BaseSettings):
     @property
     def session_cookie_path(self) -> str:
         return "/" if self.session_cookie_name.startswith("__Host-") else "/api/v1"
+
+    @property
+    def calendar_oauth_cookie_name(self) -> str:
+        """Browser-binding cookie for the calendar consent flow, separate from sign-in."""
+        if self.session_cookie_secure:
+            return "__Host-sessionly_calendar_oauth"
+        return "sessionly_calendar_oauth"
+
+    @property
+    def calendar_oauth_cookie_path(self) -> str:
+        return "/" if self.session_cookie_secure else "/api/v1/calendar/google"
 
     @property
     def oauth_browser_cookie_path(self) -> str:

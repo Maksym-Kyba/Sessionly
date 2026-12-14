@@ -1,7 +1,17 @@
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from app.accounts.dependencies import (
@@ -18,6 +28,7 @@ from app.booking.schemas import (
     PsychologistBookingPageRead,
     PsychologistBookingRead,
 )
+from app.calendar import api as calendar_api
 from app.core.database import get_db
 
 router = APIRouter(prefix="/api/v1", tags=["booking"])
@@ -59,6 +70,41 @@ def list_my_bookings(
         total=page.total,
         limit=page.limit,
         offset=page.offset,
+    )
+
+
+@router.post(
+    "/accounts/me/bookings/{booking_id}/cancel", response_model=PsychologistBookingRead
+)
+def cancel_my_booking(
+    booking_id: UUID,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    psychologist_id: UUID = Depends(get_current_psychologist_id),
+    session: Session = Depends(get_db),
+) -> PsychologistBookingRead:
+    """Cancel an upcoming confirmed session. Any refund to the client is handled manually."""
+    response.headers["Cache-Control"] = "no-store"
+    outcome, booking = api.cancel_booking_by_psychologist(session, booking_id, psychologist_id)
+    if outcome is api.CancellationOutcome.NOT_FOUND or booking is None:
+        if outcome is api.CancellationOutcome.NOT_CANCELLABLE:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Only upcoming confirmed bookings can be cancelled",
+            )
+        raise HTTPException(status_code=404, detail="Booking not found")
+    # Runs after the response; the cancellation has already been committed.
+    background_tasks.add_task(calendar_api.sync_booking_calendar, booking.id)
+    return PsychologistBookingRead(
+        id=booking.id,
+        status=booking.status,
+        starts_at=booking.starts_at,
+        ends_at=booking.ends_at,
+        client_email=booking.client_email,
+        session_duration_minutes=booking.session_duration_minutes,
+        price_minor=booking.price_minor,
+        currency=booking.currency,
+        created_at=booking.created_at,
     )
 
 
