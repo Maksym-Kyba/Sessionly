@@ -31,7 +31,12 @@ type SlotSelection = Omit<PendingSelection, "savedAt">;
  */
 export async function holdSlot(selection: SlotSelection, grant: StoredGrant): Promise<HoldSlotResult> {
   try {
-    const booking = await createBooking(selection.slotId, grant.token, selection.idempotencyKey);
+    const booking = await createBooking(
+      selection.slotId,
+      grant.token,
+      selection.idempotencyKey,
+      selection.clientName,
+    );
     clearPendingSelection();
     clearGrant();
     if (!booking.client_access_token) {

@@ -3,8 +3,9 @@
  * short-lived values in the browser:
  *
  * - The selected slot survives the email round trip in `localStorage`, because the verification
- *   link usually opens in a new tab, where `sessionStorage` would be empty. It contains no client
- *   email and expires after one hour.
+ *   link usually opens in a new tab, where `sessionStorage` would be empty. It contains the client's
+ *   name, which is sent with the booking, but no email. It expires after one hour and is cleared
+ *   as soon as the booking request is answered.
  * - The one-time booking verification grant stays in `sessionStorage` for the current tab only, so
  *   the client can choose another slot if the selected one was taken meanwhile.
  * - The client access token of each booking is kept in `localStorage` so that the client can return
@@ -33,6 +34,11 @@ export type PendingSelection = {
   endsAt: string;
   priceMinor: number;
   currency: string;
+  /**
+   * Full name the client entered. Sensitive client data: never log it. Missing in selections saved
+   * before the field existed.
+   */
+  clientName?: string;
   /** Generated once per selection so that retries replay the same booking request. */
   idempotencyKey: string;
   savedAt: number;

@@ -219,6 +219,7 @@ def create_verified_hold(
     slot_id: UUID,
     booking_verification_token: str,
     idempotency_key: str,
+    client_name: str | None = None,
 ) -> PublicBookingCreation:
     if not 16 <= len(idempotency_key) <= 128:
         raise ValueError("Idempotency-Key must contain between 16 and 128 characters")
@@ -278,6 +279,8 @@ def create_verified_hold(
         if booking is None:
             raise RuntimeError("Created booking could not be loaded")
         booking.client_email = client_email
+        # An idempotent replay returns earlier, so the name stored with the first request is kept.
+        booking.client_name = client_name
         raw_access_token = secrets.token_urlsafe(32)
         repository.set_client_access_token(
             session,
@@ -403,6 +406,7 @@ def list_psychologist_bookings(
             ),
             starts_at=booking.starts_at,
             ends_at=booking.ends_at,
+            client_name=booking.client_name,
             client_email=booking.client_email,
             session_duration_minutes=booking.session_duration_minutes,
             price_minor=booking.price_minor,
@@ -440,6 +444,7 @@ def _psychologist_booking(booking: Booking) -> PsychologistBooking:
         status=booking.status,
         starts_at=booking.starts_at,
         ends_at=booking.ends_at,
+        client_name=booking.client_name,
         client_email=booking.client_email,
         session_duration_minutes=booking.session_duration_minutes,
         price_minor=booking.price_minor,

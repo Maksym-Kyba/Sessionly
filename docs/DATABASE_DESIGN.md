@@ -128,6 +128,8 @@ refreshes reconcile a single desired slot set. Retired or superseded slots are m
 - nullable `client_email`, `client_access_token_hash`, and `client_access_token_expires_at`; Phase A
   internal holds may omit client credentials, while public Phase B bookings set the verified email
   and only the hash of a 90-day opaque client access token
+- nullable `client_name` (up to 200 characters), the client's full name entered on the public
+  booking page; bookings created before revision `20261214_0010` have no name
 
 `hold_expires_at` is set by a PostgreSQL default using the same `statement_timestamp()` as
 `created_at`, plus exactly 15 minutes. The implemented Phase A statuses are uppercase `HELD`,

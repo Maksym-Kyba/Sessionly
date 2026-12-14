@@ -82,6 +82,7 @@ class Booking(Base):
     price_minor: Mapped[int] = mapped_column(Integer, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     client_email: Mapped[str | None] = mapped_column(String(320))
+    client_name: Mapped[str | None] = mapped_column(String(200))
     client_access_token_hash: Mapped[str | None] = mapped_column(String(64))
     client_access_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(16), nullable=False, default=BookingStatus.HELD)

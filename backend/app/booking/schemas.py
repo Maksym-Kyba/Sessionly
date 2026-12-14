@@ -3,7 +3,7 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class BookingConflict(Exception):
@@ -90,6 +90,7 @@ class PsychologistBooking:
     status: str
     starts_at: datetime
     ends_at: datetime
+    client_name: str | None
     client_email: str | None
     session_duration_minutes: int
     price_minor: int
@@ -115,9 +116,23 @@ class PsychologistBookingPage:
     offset: int
 
 
+CLIENT_NAME_MAX_LENGTH = 200
+
+
 class PublicBookingCreateRequest(BaseModel):
     slot_id: UUID
     booking_verification_token: str = Field(min_length=32, max_length=256)
+    # Optional for compatibility with clients that predate the field. The public booking page
+    # always sends it. Blank values are stored as no name.
+    client_name: str | None = Field(default=None, max_length=CLIENT_NAME_MAX_LENGTH)
+
+    @field_validator("client_name")
+    @classmethod
+    def normalise_client_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalised = " ".join(value.split())
+        return normalised or None
 
 
 class PublicBookingCreatedRead(BaseModel):
@@ -163,6 +178,7 @@ class PsychologistBookingRead(BaseModel):
     status: str
     starts_at: datetime
     ends_at: datetime
+    client_name: str | None
     client_email: str | None
     session_duration_minutes: int
     price_minor: int

@@ -59,6 +59,7 @@ def list_my_bookings(
                 status=item.status,
                 starts_at=item.starts_at,
                 ends_at=item.ends_at,
+                client_name=item.client_name,
                 client_email=item.client_email,
                 session_duration_minutes=item.session_duration_minutes,
                 price_minor=item.price_minor,
@@ -100,6 +101,7 @@ def cancel_my_booking(
         status=booking.status,
         starts_at=booking.starts_at,
         ends_at=booking.ends_at,
+        client_name=booking.client_name,
         client_email=booking.client_email,
         session_duration_minutes=booking.session_duration_minutes,
         price_minor=booking.price_minor,
@@ -121,6 +123,7 @@ def create_public_booking(
             data.slot_id,
             data.booking_verification_token,
             idempotency_key,
+            data.client_name,
         )
     except api.InvalidVerificationToken as exc:
         raise HTTPException(
