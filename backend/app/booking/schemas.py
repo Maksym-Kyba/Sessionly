@@ -3,11 +3,27 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class BookingConflict(Exception):
     """Raised when a requested availability interval cannot be reserved."""
+
+
+@dataclass(frozen=True)
+class BookingTerms:
+    """Price terms of a slot as the client last saw them."""
+
+    price_minor: int
+    currency: str
+
+
+class BookingTermsChanged(Exception):
+    """Raised when a slot's price terms differ from the terms the client confirmed."""
+
+    def __init__(self, current: BookingTerms) -> None:
+        super().__init__("Booking terms changed")
+        self.current = current
 
 
 class CancellationOutcome(StrEnum):
@@ -125,6 +141,21 @@ class PublicBookingCreateRequest(BaseModel):
     # Optional for compatibility with clients that predate the field. The public booking page
     # always sends it. Blank values are stored as no name.
     client_name: str | None = Field(default=None, max_length=CLIENT_NAME_MAX_LENGTH)
+    # Price terms the client confirmed. Optional for compatibility; when sent, both are required
+    # and the hold is rejected if the slot's current terms differ.
+    expected_price_minor: int | None = Field(default=None, ge=0)
+    expected_currency: str | None = Field(default=None, min_length=3, max_length=3)
+
+    @model_validator(mode="after")
+    def require_complete_expected_terms(self) -> "PublicBookingCreateRequest":
+        if (self.expected_price_minor is None) != (self.expected_currency is None):
+            raise ValueError("expected_price_minor and expected_currency must be sent together")
+        return self
+
+    def expected_terms(self) -> BookingTerms | None:
+        if self.expected_price_minor is None or self.expected_currency is None:
+            return None
+        return BookingTerms(self.expected_price_minor, self.expected_currency)
 
     @field_validator("client_name")
     @classmethod

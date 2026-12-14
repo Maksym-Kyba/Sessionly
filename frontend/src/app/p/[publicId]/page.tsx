@@ -231,6 +231,14 @@ export default function PsychologistPublicPage() {
         setSelectedSlotId(null);
         setReloadCounter((value) => value + 1);
         break;
+      case "terms-changed":
+        // The slot stays selected and the schedule is reloaded, so the new price is shown.
+        setError(
+          `Психолог змінив вартість сесії, тепер вона становить ${formatPrice(result.priceMinor, result.currency)}. ` +
+            "Перевірте ціну й натисніть «Забронювати» ще раз.",
+        );
+        setReloadCounter((value) => value + 1);
+        break;
       case "verification-invalid":
         setGrant(null);
         setError("Підтвердження пошти більше не дійсне. Введіть email, щоб отримати нове посилання.");

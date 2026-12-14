@@ -17,6 +17,8 @@ from app.booking.models import Booking, BookingStatus
 from app.booking.schemas import (
     BookingConflict,
     BookingHold,
+    BookingTerms,
+    BookingTermsChanged,
     CalendarBooking,
     CancellationOutcome,
     ClientBooking,
@@ -40,8 +42,14 @@ def _transaction(session: Session) -> Iterator[None]:
             yield
 
 
-def create_hold(session: Session, slot_id: UUID) -> BookingHold:
-    """Create an internal hold; public callers must be gated by email verification in Phase B."""
+def create_hold(
+    session: Session, slot_id: UUID, expected_terms: BookingTerms | None = None
+) -> BookingHold:
+    """Create an internal hold; public callers must be gated by email verification in Phase B.
+
+    When `expected_terms` is given, the slot's price terms are compared while the slot is locked,
+    in the transaction that creates the hold, and `BookingTermsChanged` is raised if they differ.
+    """
     hold: BookingHold
     try:
         with _transaction(session):
@@ -62,6 +70,9 @@ def create_hold(session: Session, slot_id: UUID) -> BookingHold:
                 or slot.starts_at <= session.scalar(func.clock_timestamp())
             ):
                 raise BookingConflict("Availability slot is unavailable")
+            current_terms = BookingTerms(slot.price_minor, slot.currency)
+            if expected_terms is not None and expected_terms != current_terms:
+                raise BookingTermsChanged(current_terms)
 
             repository.expire_stale_holds(session, psychologist.id)
             if slot.starts_at <= session.scalar(func.clock_timestamp()):
@@ -220,6 +231,7 @@ def create_verified_hold(
     booking_verification_token: str,
     idempotency_key: str,
     client_name: str | None = None,
+    expected_terms: BookingTerms | None = None,
 ) -> PublicBookingCreation:
     if not 16 <= len(idempotency_key) <= 128:
         raise ValueError("Idempotency-Key must contain between 16 and 128 characters")
@@ -274,7 +286,9 @@ def create_verified_hold(
         client_email, _ = notifications_api.consume_booking_verification(
             session, booking_verification_token, slot.psychologist_id
         )
-        hold = create_hold(session, slot_id)
+        # A terms mismatch rolls back the whole transaction, so the verification grant is not
+        # consumed and the client can confirm the new price with it.
+        hold = create_hold(session, slot_id, expected_terms)
         booking = repository.get_booking(session, hold.id)
         if booking is None:
             raise RuntimeError("Created booking could not be loaded")

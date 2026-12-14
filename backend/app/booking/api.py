@@ -9,6 +9,8 @@ from app.booking import service
 from app.booking.schemas import (
     BookingConflict,
     BookingHold,
+    BookingTerms,
+    BookingTermsChanged,
     CalendarBooking,
     CancellationOutcome,
     ConfirmationOutcome,
@@ -21,6 +23,8 @@ from app.notifications.api import InvalidVerificationToken
 
 __all__ = [
     "BookingConflict",
+    "BookingTerms",
+    "BookingTermsChanged",
     "BookingHold",
     "CalendarBooking",
     "CancellationOutcome",
@@ -48,9 +52,11 @@ __all__ = [
 IdempotencyConflict = service.IdempotencyConflict
 
 
-def create_hold(session: Session, slot_id: UUID) -> BookingHold:
+def create_hold(
+    session: Session, slot_id: UUID, expected_terms: BookingTerms | None = None
+) -> BookingHold:
     """Create a reservation internally; Phase B must verify client email before calling."""
-    return service.create_hold(session, slot_id)
+    return service.create_hold(session, slot_id, expected_terms)
 
 
 def create_verified_hold(
@@ -59,9 +65,15 @@ def create_verified_hold(
     booking_verification_token: str,
     idempotency_key: str,
     client_name: str | None = None,
+    expected_terms: BookingTerms | None = None,
 ) -> PublicBookingCreation:
     return service.create_verified_hold(
-        session, slot_id, booking_verification_token, idempotency_key, client_name
+        session,
+        slot_id,
+        booking_verification_token,
+        idempotency_key,
+        client_name,
+        expected_terms,
     )
 
 

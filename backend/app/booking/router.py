@@ -124,6 +124,7 @@ def create_public_booking(
             data.booking_verification_token,
             idempotency_key,
             data.client_name,
+            data.expected_terms(),
         )
     except api.InvalidVerificationToken as exc:
         raise HTTPException(
@@ -139,6 +140,17 @@ def create_public_booking(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Availability slot is no longer available",
+        ) from exc
+    except api.BookingTermsChanged as exc:
+        # A structured detail with a stable code, so that the frontend can show the new price.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "booking_terms_changed",
+                "message": "The slot price changed; confirm the new price",
+                "price_minor": exc.current.price_minor,
+                "currency": exc.current.currency,
+            },
         ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

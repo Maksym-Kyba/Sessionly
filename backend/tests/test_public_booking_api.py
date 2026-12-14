@@ -565,6 +565,126 @@ async def test_overlong_client_name_is_rejected(
 
 
 @pytest.mark.anyio
+async def test_hold_is_created_when_expected_terms_match(
+    api_client, database_engine, psychologist, email_sender
+):
+    slot_id = _add_future_slot(database_engine, psychologist.id)
+    grant = await _verification_grant(api_client, email_sender, psychologist)
+
+    response = await api_client.post(
+        "/api/v1/bookings",
+        headers={"Idempotency-Key": _key()},
+        json={
+            "slot_id": str(slot_id),
+            "booking_verification_token": grant,
+            "expected_price_minor": 120000,
+            "expected_currency": "UAH",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["price_minor"] == 120000
+
+
+@pytest.mark.anyio
+async def test_price_change_after_selection_rejects_hold_and_keeps_grant_usable(
+    api_client, database_engine, psychologist, email_sender
+):
+    slot_id = _add_future_slot(database_engine, psychologist.id)
+    grant = await _verification_grant(api_client, email_sender, psychologist)
+    # The psychologist changes the price after the client saw the slot.
+    with Session(database_engine) as session, session.begin():
+        session.execute(
+            update(AvailabilitySlot)
+            .where(AvailabilitySlot.id == slot_id)
+            .values(price_minor=150000)
+        )
+    body = {
+        "slot_id": str(slot_id),
+        "booking_verification_token": grant,
+        "expected_price_minor": 120000,
+        "expected_currency": "UAH",
+    }
+
+    rejected = await api_client.post(
+        "/api/v1/bookings", headers={"Idempotency-Key": _key()}, json=body
+    )
+
+    assert rejected.status_code == 409
+    detail = rejected.json()["detail"]
+    assert detail["code"] == "booking_terms_changed"
+    assert (detail["price_minor"], detail["currency"]) == (150000, "UAH")
+    with Session(database_engine) as session:
+        assert session.scalar(select(func.count()).select_from(Booking)) == 0
+        assert session.scalar(select(func.count()).select_from(BookingIdempotencyKey)) == 0
+
+    confirmed = await api_client.post(
+        "/api/v1/bookings",
+        headers={"Idempotency-Key": _key()},
+        json={**body, "expected_price_minor": 150000},
+    )
+
+    assert confirmed.status_code == 201
+    assert confirmed.json()["price_minor"] == 150000
+
+
+def test_terms_check_waits_for_a_concurrent_price_change(database_engine, psychologist):
+    slot_id = _add_future_slot(database_engine, psychologist.id)
+    expected = booking_api.BookingTerms(price_minor=120000, currency="UAH")
+
+    def create_hold():
+        with Session(database_engine) as session:
+            return booking_api.create_hold(session, slot_id, expected)
+
+    with Session(database_engine) as editor:
+        editor.begin()
+        # The uncommitted price change holds the slot row lock.
+        editor.execute(
+            update(AvailabilitySlot)
+            .where(AvailabilitySlot.id == slot_id)
+            .values(price_minor=150000)
+        )
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(create_hold)
+            with pytest.raises(TimeoutError):
+                future.result(timeout=0.5)
+            editor.commit()
+            with pytest.raises(booking_api.BookingTermsChanged) as changed:
+                future.result(timeout=10)
+
+    assert changed.value.current == booking_api.BookingTerms(150000, "UAH")
+    with Session(database_engine) as session:
+        assert session.scalar(select(func.count()).select_from(Booking)) == 0
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "terms",
+    [
+        {"expected_price_minor": 120000},
+        {"expected_currency": "UAH"},
+        {"expected_price_minor": -1, "expected_currency": "UAH"},
+    ],
+    ids=["price-only", "currency-only", "negative-price"],
+)
+async def test_incomplete_or_invalid_expected_terms_are_rejected(
+    api_client, database_engine, psychologist, email_sender, terms
+):
+    slot_id = _add_future_slot(database_engine, psychologist.id)
+    grant = await _verification_grant(api_client, email_sender, psychologist)
+
+    response = await api_client.post(
+        "/api/v1/bookings",
+        headers={"Idempotency-Key": _key()},
+        json={"slot_id": str(slot_id), "booking_verification_token": grant, **terms},
+    )
+
+    assert response.status_code == 422
+    with Session(database_engine) as session:
+        assert session.scalar(select(func.count()).select_from(Booking)) == 0
+
+
+@pytest.mark.anyio
 async def test_expired_grant_cannot_replay_idempotency_but_fresh_same_email_can_recover(
     api_client, database_engine, psychologist, email_sender
 ):

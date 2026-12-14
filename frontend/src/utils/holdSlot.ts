@@ -1,4 +1,4 @@
-import { createBooking } from "@/api/booking";
+import { BookingTermsChangedError, createBooking } from "@/api/booking";
 import { errorStatus } from "@/api/errors";
 import {
   clearGrant,
@@ -14,6 +14,11 @@ export type HoldSlotResult =
   | { kind: "held"; bookingId: string }
   /** The slot was taken meanwhile. The grant was not consumed and can be reused. */
   | { kind: "slot-taken" }
+  /**
+   * The psychologist changed the price after the client saw it. Nothing was held and the grant was
+   * not used; the client must confirm the new price.
+   */
+  | { kind: "terms-changed"; priceMinor: number; currency: string }
   /** The grant is invalid, expired or already used; the client must verify the email again. */
   | { kind: "verification-invalid" }
   /**
@@ -35,6 +40,7 @@ export async function holdSlot(selection: SlotSelection, grant: StoredGrant): Pr
       selection.slotId,
       grant.token,
       selection.idempotencyKey,
+      { priceMinor: selection.priceMinor, currency: selection.currency },
       selection.clientName,
     );
     clearPendingSelection();
@@ -57,6 +63,9 @@ export async function holdSlot(selection: SlotSelection, grant: StoredGrant): Pr
     });
     return { kind: "held", bookingId: booking.id };
   } catch (error) {
+    if (error instanceof BookingTermsChangedError) {
+      return { kind: "terms-changed", priceMinor: error.priceMinor, currency: error.currency };
+    }
     const status = errorStatus(error);
     if (status === 409) {
       clearPendingSelection();
